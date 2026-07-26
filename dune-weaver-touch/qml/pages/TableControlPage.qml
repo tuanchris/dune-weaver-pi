@@ -664,11 +664,76 @@ Page {
                                 buttonColor: Components.ThemeManager.danger
                                 fontSize: 13
 
-                                onClicked: {
-                                    if (backend) backend.shutdownPi()
-                                }
+                                onClicked: shutdownConfirmDialog.open()
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    // ==================== Shutdown confirmation dialog ====================
+    Popup {
+        id: shutdownConfirmDialog
+        modal: true
+        x: (parent.width - width) / 2
+        y: (parent.height - height) / 2
+        width: 320
+        height: 190
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+        background: Rectangle {
+            color: Components.ThemeManager.surfaceColor
+            radius: Components.ThemeManager.radiusMd
+            border.color: Components.ThemeManager.borderColor
+            border.width: 1
+        }
+
+        contentItem: ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: Components.ThemeManager.spaceLg
+            spacing: Components.ThemeManager.spaceMd
+
+            Label {
+                text: "Shut down Pi?"
+                font.family: Components.ThemeManager.fontDisplay
+                font.pixelSize: Components.ThemeManager.fontSizeTitle
+                color: Components.ThemeManager.textPrimary
+                Layout.alignment: Qt.AlignHCenter
+            }
+
+            Label {
+                text: "The table will keep drawing. You will need to physically power-cycle the Pi to restart it."
+                font.family: Components.ThemeManager.fontBody
+                font.pixelSize: Components.ThemeManager.fontSizeBody
+                color: Components.ThemeManager.textSecondary
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Components.ThemeManager.spaceSm
+
+                ModernControlButton {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Components.ThemeManager.touchTarget
+                    text: "Cancel"
+                    outlined: true
+                    buttonColor: Components.ThemeManager.textSecondary
+                    onClicked: shutdownConfirmDialog.close()
+                }
+
+                ModernControlButton {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Components.ThemeManager.touchTarget
+                    text: "Shut down"
+                    buttonColor: Components.ThemeManager.danger
+                    onClicked: {
+                        shutdownConfirmDialog.close()
+                        if (backend) backend.shutdownPi()
                     }
                 }
             }
