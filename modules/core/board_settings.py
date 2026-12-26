@@ -516,7 +516,7 @@ def push_custom_clears(conn=None) -> None:
     conn = conn or state.conn
     if not conn:
         return
-    from modules.core.pattern_manager import THETA_RHO_DIR
+    from modules.core.pattern_manager import THETA_RHO_DIR, in_patterns_dir
     import os
     for board_name, custom in (
         ("clear_from_in.thr", state.custom_clear_from_in),
@@ -524,7 +524,7 @@ def push_custom_clears(conn=None) -> None:
     ):
         source = os.path.join(THETA_RHO_DIR, custom) if custom \
             else os.path.join(THETA_RHO_DIR, board_name)
-        if not os.path.exists(source):
+        if not in_patterns_dir(source) or not os.path.exists(source):
             logger.warning(f"Clear source missing, not mirrored: {source}")
             continue
         try:

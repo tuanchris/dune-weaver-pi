@@ -79,12 +79,17 @@ def check_homing_in_progress():
 
 
 def normalize_file_path(file_path: str) -> str:
-    """Normalize file path separators for consistent cross-platform handling."""
+    """Path of a pattern relative to the patterns folder, with forward slashes.
+
+    Every pattern name from a request goes through here: one that would leave
+    the patterns folder is refused.
+    """
     if not file_path:
         return ''
     
     # First normalize path separators
-    normalized = file_path.replace('\\', '/')
+    # (the board's own paths start with a slash: '/patterns/x.thr')
+    normalized = file_path.replace('\\', '/').lstrip('/')
     
     # Remove only the patterns directory prefix from the beginning, not patterns within the path
     if normalized.startswith('./patterns/'):
@@ -92,6 +97,8 @@ def normalize_file_path(file_path: str) -> str:
     elif normalized.startswith('patterns/'):
         normalized = normalized[9:]
     
+    if not pattern_manager.in_patterns_dir(os.path.join(pattern_manager.THETA_RHO_DIR, normalized)):
+        raise HTTPException(status_code=400, detail="Invalid file path")
     return normalized
 
 @asynccontextmanager
@@ -701,9 +708,9 @@ async def update_settings(settings_update: SettingsUpdate):
         if p.clear_pattern_speed is not None:
             state.clear_pattern_speed = p.clear_pattern_speed if p.clear_pattern_speed > 0 else None
         if p.custom_clear_from_in is not None:
-            state.custom_clear_from_in = p.custom_clear_from_in or None
+            state.custom_clear_from_in = normalize_file_path(p.custom_clear_from_in) or None
         if p.custom_clear_from_out is not None:
-            state.custom_clear_from_out = p.custom_clear_from_out or None
+            state.custom_clear_from_out = normalize_file_path(p.custom_clear_from_out) or None
         # The firmware runs its own clear files; mirror custom choices onto them.
         if p.custom_clear_from_in is not None or p.custom_clear_from_out is not None:
             board_settings.push_custom_clears_async()
@@ -1584,11 +1591,15 @@ async def connect(request: ConnectRequest):
     from modules.connection.fluidnc_client import FluidNCClient
     try:
         url = connection_manager._normalize_board_url(request.port or "") or connection_manager.board_url()
+        if request.password is not None:
+            state.board_api_key = request.password.strip() or None
+        elif url != connection_manager.board_url():
+            # The saved password belongs to the board we are leaving. Forget it, or
+            # this request and the reconnect loop would send it to the new address.
+            state.board_api_key = None
         state.board_url = url
         state.port = url
         state.user_disconnected = False
-        if request.password is not None:
-            state.board_api_key = request.password.strip() or None
         state.save()
         state.conn = FluidNCClient(url, api_key=state.board_api_key)
         if not state.conn.reachable():
@@ -1694,6 +1705,9 @@ async def list_theta_rho_files_with_metadata():
 @app.post("/upload_theta_rho")
 async def upload_theta_rho(file: UploadFile = File(...)):
     """Upload a theta-rho file."""
+    # The name comes from the client: without this it could be a path to any file.
+    if any(c in (file.filename or "") for c in '/\\\0') or not (file.filename or "").lower().endswith(".thr"):
+        raise HTTPException(status_code=400, detail="Only .thr files with a plain file name can be uploaded")
     try:
         # Save the file
         # Ensure custom_patterns directory exists
@@ -1962,7 +1976,7 @@ async def recover_sensor_homing(request: SensorHomingRecoveryRequest):
 
 @app.post("/run_theta_rho_file/{file_name}")
 async def run_specific_theta_rho_file(file_name: str):
-    file_path = os.path.join(pattern_manager.THETA_RHO_DIR, file_name)
+    file_path = os.path.join(pattern_manager.THETA_RHO_DIR, normalize_file_path(file_name))
     if not pattern_manager.is_on_board(file_name):
         raise HTTPException(status_code=404, detail="Pattern not on the connected board")
 
@@ -2249,7 +2263,7 @@ async def send_coordinate(request: CoordinateRequest):
 @app.get("/download/{filename}")
 async def download_file(filename: str):
     return FileResponse(
-        os.path.join(pattern_manager.THETA_RHO_DIR, filename),
+        os.path.join(pattern_manager.THETA_RHO_DIR, normalize_file_path(filename)),
         filename=filename
     )
 
@@ -2544,18 +2558,18 @@ async def set_custom_clear_patterns(request: dict):
     try:
         # Validate that the patterns exist if they're provided
         if "custom_clear_from_in" in request and request["custom_clear_from_in"]:
-            pattern_path = os.path.join(pattern_manager.THETA_RHO_DIR, request["custom_clear_from_in"])
+            pattern_path = os.path.join(pattern_manager.THETA_RHO_DIR, normalize_file_path(request["custom_clear_from_in"]))
             if not os.path.exists(pattern_path):
                 raise HTTPException(status_code=400, detail=f"Pattern file not found: {request['custom_clear_from_in']}")
-            state.custom_clear_from_in = request["custom_clear_from_in"]
+            state.custom_clear_from_in = normalize_file_path(request["custom_clear_from_in"])
         elif "custom_clear_from_in" in request:
             state.custom_clear_from_in = None
             
         if "custom_clear_from_out" in request and request["custom_clear_from_out"]:
-            pattern_path = os.path.join(pattern_manager.THETA_RHO_DIR, request["custom_clear_from_out"])
+            pattern_path = os.path.join(pattern_manager.THETA_RHO_DIR, normalize_file_path(request["custom_clear_from_out"]))
             if not os.path.exists(pattern_path):
                 raise HTTPException(status_code=400, detail=f"Pattern file not found: {request['custom_clear_from_out']}")
-            state.custom_clear_from_out = request["custom_clear_from_out"]
+            state.custom_clear_from_out = normalize_file_path(request["custom_clear_from_out"])
         elif "custom_clear_from_out" in request:
             state.custom_clear_from_out = None
         
@@ -2840,7 +2854,7 @@ async def upload_logo(file: UploadFile = File(...)):
 
         # Delete old logo and favicon if they exist
         if state.custom_logo:
-            old_logo_path = os.path.join(CUSTOM_BRANDING_DIR, state.custom_logo)
+            old_logo_path = os.path.join(CUSTOM_BRANDING_DIR, os.path.basename(state.custom_logo))
             if os.path.exists(old_logo_path):
                 os.remove(old_logo_path)
             # Also remove old favicon
@@ -2892,7 +2906,7 @@ async def delete_custom_logo():
     try:
         if state.custom_logo:
             # Remove logo
-            logo_path = os.path.join(CUSTOM_BRANDING_DIR, state.custom_logo)
+            logo_path = os.path.join(CUSTOM_BRANDING_DIR, os.path.basename(state.custom_logo))
             if os.path.exists(logo_path):
                 os.remove(logo_path)
 
