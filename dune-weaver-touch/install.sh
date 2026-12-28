@@ -350,6 +350,31 @@ setup_user_groups() {
     echo "   👥 User groups configured"
 }
 
+# Function to configure passwordless sudo for system control commands
+setup_sudoers() {
+    echo "🔐 Configuring passwordless sudo for system control..."
+
+    local SUDOERS_FILE="/etc/sudoers.d/dune-weaver-touch"
+
+    cat > "$SUDOERS_FILE" << EOF
+# Dune Weaver Touch — allow the touch-app user to power off and control
+# the display without a password prompt.  Written by install.sh.
+$ACTUAL_USER ALL=(ALL) NOPASSWD: /usr/bin/systemctl poweroff
+$ACTUAL_USER ALL=(ALL) NOPASSWD: /usr/bin/systemctl reboot
+$ACTUAL_USER ALL=(ALL) NOPASSWD: /usr/bin/vcgencmd
+EOF
+
+    chmod 0440 "$SUDOERS_FILE"
+
+    # Validate the file with visudo before leaving it in place
+    if visudo -c -f "$SUDOERS_FILE" > /dev/null 2>&1; then
+        echo "   ✅ Sudoers file written: $SUDOERS_FILE"
+    else
+        echo "   ⚠️  Sudoers syntax check failed — removing invalid file"
+        rm -f "$SUDOERS_FILE"
+    fi
+}
+
 # Function to setup console auto-login
 setup_console_autologin() {
     echo "🔑 Setting up console auto-login..."
@@ -439,6 +464,7 @@ echo ""
 
 # Install everything
 setup_user_groups
+setup_sudoers
 create_eglfs_config
 setup_python_environment
 install_scripts

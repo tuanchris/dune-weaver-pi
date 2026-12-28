@@ -1498,13 +1498,32 @@ class Backend(QObject):
 
     @Slot()
     def shutdownPi(self):
-        """Shut down the local touch host (Raspberry Pi)."""
+        """Shut down the local touch host (Raspberry Pi).
+
+        Uses ``systemctl poweroff`` via sudo so that the passwordless sudoers
+        rule written by install.sh is respected.  The old ``shutdown -h now``
+        form was never covered by that rule and therefore always failed with a
+        permission error.
+        """
         logger.info("Shutting down the Pi...")
         try:
-            subprocess.run(['sudo', 'shutdown', '-h', 'now'], check=False, timeout=5)
+            result = subprocess.run(
+                ['sudo', '/usr/bin/systemctl', 'poweroff'],
+                check=False,
+                timeout=10,
+                capture_output=True,
+                text=True,
+            )
+            if result.returncode != 0:
+                err = result.stderr.strip() or result.stdout.strip() or "unknown error"
+                logger.error(f"Shutdown failed (exit {result.returncode}): {err}")
+                self.errorOccurred.emit(f"Couldn't shut down the Pi: {err}")
+        except subprocess.TimeoutExpired:
+            logger.error("Shutdown command timed out")
+            self.errorOccurred.emit("Shutdown command timed out — is sudo configured correctly?")
         except Exception as e:
             logger.error(f"Shutdown failed: {e}")
-            self.errorOccurred.emit("Couldn't shut down the Pi. " + friendly_error(e))
+            self.errorOccurred.emit(f"Couldn't shut down the Pi: {e}")
 
     # ==================== Playlist management ====================
     @Slot(str)
