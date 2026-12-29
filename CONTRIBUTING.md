@@ -9,7 +9,7 @@ If you have questions or ideas, join the [#dev channel on Discord](https://disco
 ### Prerequisites
 
 - Python 3.10+
-- Node.js 18+ and npm
+- Node.js 22.12+ and npm
 - Git
 
 ### Clone and install
